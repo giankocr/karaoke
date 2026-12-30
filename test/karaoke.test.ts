@@ -1,0 +1,139 @@
+import assert from 'node:assert/strict'
+import { afterEach, before, beforeEach, test } from 'node:test'
+import { localDb } from '../scripts/local-db.ts'
+import type { Db } from '../supabase/functions/karaoke/db.ts'
+import { handle } from '../supabase/functions/karaoke/handler.ts'
+import { addSong, advance, checkHostPin, createParty, getState, removeSong } from '../supabase/functions/karaoke/queue.ts'
+import { parseDuration, search, searchTerm, videoIdFromUrl } from '../supabase/functions/karaoke/youtube.ts'
+
+const ANA = 'ana-token-ana-token', BETO = 'beto-token-beto-token'
+const vid = (n: number) => ({ id: `video${String(n).padStart(6, '0')}`, title: `Canción ${n}`, channel: 'Canal', seconds: 200 })
+const rejects = (p: Promise<unknown>, status: number) => assert.rejects(p, (e: any) => e.status === status)
+
+let db: Db, code: string, host: string
+const realFetch = globalThis.fetch
+before(async () => { db = await localDb() })
+beforeEach(async () => { ({ code, hostToken: host } = await createParty(db, 'Cumple')) })
+afterEach(() => { globalThis.fetch = realFetch; delete process.env.YOUTUBE_API_KEY; delete process.env.HOST_PIN })
+
+test('la fila respeta el orden en que se eligió', async () => {
+  await addSong(db, code, ANA, ' Ana ', vid(1))
+  const second = await addSong(db, code, BETO, 'Beto', vid(2))
+  assert.equal(second.position, 2)
+  await addSong(db, code, ANA, 'Ana', vid(3))
+  const s = await getState(db, code.toLowerCase(), ANA, '')
+  assert.deepEqual(s.queue.map((q) => [q.singer, q.title, q.mine]),
+    [['Ana', 'Canción 1', true], ['Beto', 'Canción 2', false], ['Ana', 'Canción 3', true]])
+  assert.equal(s.isHost, false)
+  assert.ok(!JSON.stringify(s).includes('hash'))
+})
+
+test('avanzar dos veces desde la misma canción no salta un turno', async () => {
+  for (const n of [1, 2, 3]) await addSong(db, code, ANA, 'Ana', vid(n))
+  await advance(db, code, host, null, false)
+  const first = (await getState(db, code, '', host)).current!
+  await Promise.all([advance(db, code, host, first.id, false), advance(db, code, host, first.id, false)])
+  const s = await getState(db, code, '', host)
+  assert.equal(s.current!.title, 'Canción 2')
+  assert.equal(s.queue.length, 1)
+})
+
+test('al terminar la última queda en espera y retoma con la siguiente', async () => {
+  await addSong(db, code, ANA, 'Ana', vid(1))
+  await advance(db, code, host, null, false)
+  await advance(db, code, host, (await getState(db, code, '', '')).current!.id, false)
+  assert.equal((await getState(db, code, '', '')).current, null)
+  await addSong(db, code, BETO, 'Beto', vid(2))
+  await advance(db, code, host, null, false)
+  assert.equal((await getState(db, code, '', '')).current!.singer, 'Beto')
+})
+
+test('permisos: solo el dueño o quien organiza quita, solo quien organiza avanza', async () => {
+  const { id } = await addSong(db, code, ANA, 'Ana', vid(1))
+  await rejects(removeSong(db, code, id, BETO, 'falso'), 409)
+  await rejects(advance(db, code, 'falso', null, true), 403)
+  const other = await createParty(db, 'Otra')
+  await rejects(removeSong(db, other.code, id, BETO, other.hostToken), 409)
+  await removeSong(db, code, id, ANA, '')
+  const b = await addSong(db, code, BETO, 'Beto', vid(2))
+  await removeSong(db, code, b.id, ANA, host)
+  assert.equal((await getState(db, code, '', '')).queue.length, 0)
+})
+
+test('validaciones: nombre, repetidas, límite y código', async () => {
+  await rejects(addSong(db, code, ANA, '   ', vid(1)), 400)
+  await addSong(db, code, ANA, 'Ana', vid(1))
+  await rejects(addSong(db, code, ANA, 'Ana', vid(1)), 409)
+  for (let n = 2; n <= 10; n++) await addSong(db, code, ANA, 'Ana', vid(n))
+  await rejects(addSong(db, code, ANA, 'Ana', vid(11)), 409)
+  await rejects(getState(db, 'ZZZZZ', '', ''), 404)
+  await db.query(`update karaoke.parties set expires_at = now() - interval '1 minute' where code = $1`, [code])
+  await rejects(getState(db, code, '', ''), 404)
+})
+
+test('PIN de organizador', () => {
+  assert.throws(() => checkHostPin('x'), (e: any) => e.status === 503)
+  process.env.HOST_PIN = 'mi-pin-123'
+  assert.throws(() => checkHostPin('otro'))
+  assert.throws(() => checkHostPin(undefined))
+  checkHostPin(' mi-pin-123 ')
+})
+
+test('enlaces, duración y término', () => {
+  const id = 'dQw4w9WgXcQ'
+  for (const u of [`https://www.youtube.com/watch?v=${id}&t=3`, `youtu.be/${id}?si=x`, `https://m.youtube.com/shorts/${id}`]) {
+    assert.equal(videoIdFromUrl(u), id)
+  }
+  assert.equal(videoIdFromUrl(`https://malo.com/watch?v=${id}`), null)
+  assert.equal(videoIdFromUrl('bohemian rhapsody'), null)
+  assert.equal(parseDuration('PT1H4M9S'), 3849)
+  assert.equal(parseDuration('P0D'), null)
+  assert.equal(searchTerm('  Luis   Miguel '), 'luis miguel karaoke')
+  assert.equal(searchTerm('Karaoke Selena'), 'karaoke selena')
+})
+
+test('la búsqueda conserva el orden, filtra y reutiliza resultados', async () => {
+  process.env.YOUTUBE_API_KEY = 'prueba'
+  let calls = 0
+  globalThis.fetch = (async (url: string) => {
+    calls++
+    assert.ok(!url.includes('prueba'), 'la clave no viaja en la URL')
+    const items = url.includes('/search?')
+      ? [1, 2, 3].map((n) => ({ id: { videoId: vid(n).id } }))
+      : [3, 2, 1].map((n) => ({ id: vid(n).id, snippet: { title: `T & ${n}`, channelTitle: 'C' },
+          contentDetails: { duration: 'PT3M' }, status: { embeddable: n !== 2 } }))
+    return Response.json({ items })
+  }) as any
+  const a = await search(db, 'Selena')
+  assert.deepEqual(a.map((v) => v.title), ['T & 1', 'T & 3'])
+  assert.deepEqual(await search(db, ' SELENA '), a)
+  assert.equal(calls, 2)
+})
+
+test('cuota agotada y clave faltante dan un mensaje claro', async () => {
+  await rejects(search(db, 'algo sin clave'), 503)
+  process.env.YOUTUBE_API_KEY = 'prueba'
+  globalThis.fetch = (async () => Response.json(
+    { error: { errors: [{ reason: 'quotaExceeded' }] } }, { status: 403 })) as any
+  await rejects(search(db, 'algo nuevo'), 429)
+})
+
+test('la API responde rutas, permisos y CORS', async () => {
+  process.env.HOST_PIN = 'mi-pin-123'
+  const call = (method: string, path: string, body?: unknown, headers = {}) => handle(new Request(
+    `https://x.supabase.co/karaoke${path}`, { method, headers, body: body ? JSON.stringify(body) : undefined }), async () => db)
+  assert.equal((await call('POST', '/fiestas', { name: 'A', pin: 'mal' })).status, 403)
+  const made = await (await call('POST', '/fiestas', { name: 'A', pin: 'mi-pin-123' })).json()
+  const base = `/fiestas/${made.code}`
+  await db.query(`insert into karaoke.videos (id, title, channel) values ('abcdefghijk', 'Tema', 'C') on conflict do nothing`)
+  const g = { 'x-guest': ANA }, h = { 'x-host': made.hostToken }
+  const { id } = await (await call('POST', `${base}/canciones`, { singer: 'Ana', videoId: 'abcdefghijk' }, g)).json()
+  assert.equal((await call('POST', `${base}/siguiente`, { from: null }, g)).status, 403)
+  assert.equal((await call('DELETE', `${base}/canciones/${id}`, undefined, { 'x-guest': BETO })).status, 409)
+  const s = await (await call('POST', `${base}/siguiente`, { from: null }, h)).json()
+  assert.equal(s.current.title, 'Tema')
+  assert.equal((await call('GET', '/otra')).status, 404)
+  const pre = await call('OPTIONS', base)
+  assert.equal(pre.status, 204)
+  assert.match(pre.headers.get('access-control-allow-headers')!, /x-guest/)
+})

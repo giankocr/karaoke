@@ -1,0 +1,5 @@
+project_id = "karaoke"
+
+# Pública a propósito: la función valida código de fiesta, PIN y permisos por su cuenta.
+[functions.karaoke]
+verify_jwt = false
