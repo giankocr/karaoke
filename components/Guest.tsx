@@ -1,8 +1,8 @@
 'use client'
 import Link from 'next/link'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { api, clock, savedName, screenPath, useCode, useParty, write } from '@/lib/client.ts'
-import type { PartyState, Song, Video } from '@/supabase/functions/karaoke/types.ts'
+import { api, savedName, screenPath, useCode, useParty, write } from '@/lib/client.ts'
+import type { PartyState, Song } from '@/supabase/functions/karaoke/types.ts'
 
 export function GuestPage() {
   const code = useCode()
@@ -13,9 +13,7 @@ export function GuestPage() {
 function Guest({ code }: { code: string }) {
   const { party, error, refresh, apply } = useParty(code, 5000)
   const [name, setName] = useState('')
-  const [term, setTerm] = useState('')
-  const [videos, setVideos] = useState<Video[] | null>(null)
-  const [searching, setSearching] = useState(false)
+  const [link, setLink] = useState('')
   const [busy, setBusy] = useState('')
   const [notice, setNotice] = useState<{ text: string; bad?: boolean } | null>(null)
   const nameInput = useRef<HTMLInputElement>(null)
@@ -27,27 +25,20 @@ function Guest({ code }: { code: string }) {
 
   const fail = (e: unknown) => setNotice({ text: (e as Error).message, bad: true })
 
-  async function find(e: FormEvent) {
+  async function add(e: FormEvent) {
     e.preventDefault()
-    setSearching(true); setNotice(null)
-    try {
-      setVideos((await api<{ videos: Video[] }>(`/${code}/buscar?q=${encodeURIComponent(term)}`, code)).videos)
-    } catch (err) { setVideos(null); fail(err) } finally { setSearching(false) }
-  }
-
-  async function add(video: Video) {
     if (!name.trim()) {
       setNotice({ text: 'Escribe tu nombre para saber quién canta.', bad: true })
       nameInput.current?.focus()
       return
     }
-    setBusy(video.id)
+    setBusy('add'); setNotice(null)
     try {
-      const { position } = await api<{ position: number }>(`/${code}/canciones`, code, {
-        method: 'POST', body: { singer: name, videoId: video.id },
+      const { title, position } = await api<{ title: string; position: number }>(`/${code}/canciones`, code, {
+        method: 'POST', body: { singer: name, link },
       })
-      setNotice({ text: `Listo, ${name.trim()}. Tu canción quedó en el puesto ${position}.` })
-      setVideos(null); setTerm('')
+      setNotice({ text: `Listo, ${name.trim()}. “${title}” quedó en el puesto ${position}.` })
+      setLink('')
       await refresh()
     } catch (err) { fail(err) } finally { setBusy('') }
   }
@@ -86,40 +77,27 @@ function Guest({ code }: { code: string }) {
           <label htmlFor="singer">¿Quién canta?</label>
           <input id="singer" ref={nameInput} value={name} maxLength={40} placeholder="Tu nombre" autoComplete="given-name"
             onChange={(e) => { setName(e.target.value); write('karaoke:nombre', e.target.value) }} />
-          <form onSubmit={find}>
-            <label htmlFor="term">Canción o artista</label>
+          <form onSubmit={add}>
+            <label htmlFor="link">Enlace de YouTube</label>
             <div className="row">
-              <input id="term" type="search" value={term} onChange={(e) => setTerm(e.target.value)} required maxLength={200}
-                placeholder="Busca o pega un enlace" enterKeyHint="search" />
-              <button className="primary" disabled={searching}>{searching ? 'Buscando…' : 'Buscar'}</button>
+              <input id="link" value={link} onChange={(e) => setLink(e.target.value)} required maxLength={1000} inputMode="url"
+                autoComplete="off" autoCapitalize="none" spellCheck={false} placeholder="https://youtu.be/…" aria-describedby="help" />
+              <button className="primary" disabled={!!busy}>{busy === 'add' ? 'Agregando…' : 'Agregar'}</button>
             </div>
+            <p id="help" className="small help">
+              Busca tu karaoke en <a href="https://www.youtube.com/results?search_query=karaoke" target="_blank" rel="noreferrer">YouTube</a>,
+              pulsa Compartir, copia el enlace y pégalo aquí.
+            </p>
           </form>
           <div aria-live="polite">
             {notice && <p className={notice.bad ? 'error' : 'ok'}>{notice.text}</p>}
             {error && <p className="error">{error.message}</p>}
           </div>
-          {videos?.length === 0 && <p>No encontré versiones para esa búsqueda. Prueba con el artista y el título.</p>}
-          {!!videos?.length && (
-            <ul className="results">
-              {videos.map((v) => (
-                <li key={v.id}>
-                  <img src={`https://i.ytimg.com/vi/${v.id}/mqdefault.jpg`} alt="" width={320} height={180} loading="lazy" />
-                  <div>
-                    <p className="title">{v.title}</p>
-                    <p className="small">{[v.channel, clock(v.seconds)].filter(Boolean).join(', ')}</p>
-                    <button className="primary" disabled={!!busy} aria-label={`Agregar ${v.title}`} onClick={() => add(v)}>
-                      {busy === v.id ? 'Agregando…' : 'Agregar'}
-                    </button>
-                  </div>
-                </li>
-              ))}
-            </ul>
-          )}
         </section>
         <section>
           <h2>Siguen en la fila</h2>
           {party.queue.length === 0
-            ? <p>No hay nadie en espera. Busca una canción y sé quien sigue.</p>
+            ? <p>No hay nadie en espera. Pega un enlace y sé quien sigue.</p>
             : <ol className="queue">
                 {party.queue.map((s, i) => (
                   <li key={s.id} className={s.mine ? 'mine' : ''}>

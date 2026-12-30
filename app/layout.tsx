@@ -5,7 +5,7 @@ import type { ReactNode } from 'react'
 
 export const metadata: Metadata = {
   title: 'Karaoke en fila',
-  description: 'Busca tu canción, pon tu nombre y espera tu turno.',
+  description: 'Pega el enlace de tu canción, pon tu nombre y espera tu turno.',
   robots: { index: false },
 }
 export const viewport: Viewport = { width: 'device-width', initialScale: 1, themeColor: '#1433c4' }

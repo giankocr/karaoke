@@ -53,12 +53,11 @@ const isHost = (party: Row, token: string) => !!token && hash(token) === party.h
 export async function getState(db: Db, code: string, guest: string, host: string): Promise<PartyState> {
   const party = await findParty(db, code)
   const rows = await db.query(
-    `select id, singer, guest_hash, video_id, title, channel, seconds, status from karaoke.songs
+    `select id, singer, guest_hash, video_id, title, channel, status from karaoke.songs
      where party_id = $1 and status in ('playing', 'queued') order by id`, [party.id])
   const me = guest ? hash(guest) : null
   const song = (r: Row): Song => ({
-    id: r.id, singer: r.singer, videoId: r.video_id, title: r.title, channel: r.channel,
-    seconds: r.seconds, mine: r.guest_hash === me,
+    id: r.id, singer: r.singer, videoId: r.video_id, title: r.title, channel: r.channel, mine: r.guest_hash === me,
   })
   const playing = rows.find((r) => r.status === 'playing')
   return {
@@ -83,10 +82,10 @@ export async function addSong(db: Db, code: string, guest: string, singer: unkno
     if (n.mine >= MAX_PER_GUEST) throw new UserError(409, `Ya tienes ${MAX_PER_GUEST} canciones en la fila. Canta una primero.`)
     if (n.total >= MAX_PER_PARTY) throw new UserError(409, 'La fila está llena por ahora.')
     const [row] = await q(
-      `insert into karaoke.songs (party_id, singer, guest_hash, video_id, title, channel, seconds)
-       values ($1, $2, $3, $4, $5, $6, $7) returning id`,
-      [party.id, name, hash(guest), video.id, video.title, video.channel, video.seconds])
-    return { id: row.id as number, position: n.total + 1 }
+      `insert into karaoke.songs (party_id, singer, guest_hash, video_id, title, channel)
+       values ($1, $2, $3, $4, $5, $6) returning id, title`,
+      [party.id, name, hash(guest), video.id, video.title, video.channel])
+    return { id: row.id as number, title: row.title as string, position: n.total + 1 }
   })
 }
 

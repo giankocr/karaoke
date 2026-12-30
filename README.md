@@ -1,9 +1,9 @@
 # Karaoke en fila
 
-Tus amigos escanean un QR, buscan una canción en YouTube, ponen su nombre y entran a la fila. La pantalla de la TV presenta a cada quien y reproduce las canciones en el orden en que se eligieron.
+Tus amigos escanean un QR, pegan el enlace de un karaoke de YouTube, ponen su nombre y entran a la fila. La pantalla de la TV presenta a cada quien y reproduce las canciones en el orden en que se eligieron.
 
 - **Página:** sitio estático de Next.js, publicado en GitHub Pages.
-- **Fila y búsqueda:** función `karaoke` y base de datos en Supabase (`supabase/`).
+- **Fila:** función `karaoke` y base de datos en Supabase (`supabase/`).
 
 ## Usarla
 
@@ -13,14 +13,10 @@ Tus amigos escanean un QR, buscan una canción en YouTube, ponen su nombre y ent
 
 ## Configuración en Supabase
 
-Secretos de la función (Edge Functions > Secrets). Nunca van en este repositorio:
-
-- `HOST_PIN`: PIN largo para crear fiestas.
-- `YOUTUBE_API_KEY`: clave gratuita de **YouTube Data API v3**, creada en https://console.cloud.google.com. Sin ella la búsqueda no funciona, pero pegar enlaces sí.
+El secreto `HOST_PIN` (Edge Functions > Secrets) es el PIN para crear fiestas. Nunca va en este repositorio.
 
 ## Límites
 
-- YouTube permite 100 búsquedas al día. Las repetidas se guardan 7 días y no cuentan. Pegar un enlace tampoco cuenta.
 - Cada fiesta se cierra a las 48 horas. Cada celular puede tener 10 canciones en espera.
 - Algunos videos no permiten reproducirse fuera de YouTube; la pantalla los salta sola.
 
