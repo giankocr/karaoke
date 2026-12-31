@@ -153,7 +153,7 @@ test('la API responde rutas, permisos y CORS', async () => {
   assert.match(pre.headers.get('access-control-allow-headers')!, /x-guest/)
 })
 
-test('login: con LOGIN_REQUIRED solo entra quien confirmó su correo', async (t) => {
+test('login: con LOGIN_REQUIRED solo crea fiestas quien confirmó su correo', async (t) => {
   t.after(() => { delete process.env.LOGIN_REQUIRED; delete process.env.SUPABASE_URL })
   const users: Record<string, unknown> = {
     bueno: { email: 'a@ejemplo.com', email_confirmed_at: '2026-01-01' },
@@ -168,20 +168,31 @@ test('login: con LOGIN_REQUIRED solo entra quien confirmó su correo', async (t)
   }) as typeof fetch
   await db.query(`insert into karaoke.videos (id, title, channel) values ('abcdefghijk', 'Tema', 'C') on conflict do nothing`)
   process.env.SUPABASE_URL = 'https://x.supabase.co'
-  const req = (method: string, path: string, token = '', body?: unknown) => handle(new Request(
-    `https://x.supabase.co/karaoke/fiestas/${code}${path}`,
+  process.env.HOST_PIN = 'mi-pin-123'
+  const req = (method: string, path: string, token = '', body?: unknown) => handle(new Request(`https://x.supabase.co/karaoke/fiestas${path}`,
     { method, headers: { 'x-guest': ANA, ...(token ? { authorization: `Bearer ${token}` } : {}) }, body: body ? JSON.stringify(body) : undefined }), async () => db)
-  const song = { singer: 'Ana', link: 'https://youtu.be/abcdefghijk' }
 
-  assert.equal((await (await req('GET', '')).json()).loginRequired, false)
+  assert.deepEqual(await (await req('GET', '')).json(), { loginRequired: false })
   process.env.LOGIN_REQUIRED = '1'
-  assert.equal((await (await req('GET', '')).json()).loginRequired, true)
-  for (const token of ['', 'falso', 'sin-confirmar', 'anonimo']) {
-    assert.equal((await req('POST', '/canciones', token, song)).status, 401, token)
-    assert.equal((await req('GET', '/buscar?q=hola', token)).status, 401, token)
-  }
+  assert.deepEqual(await (await req('GET', '')).json(), { loginRequired: true })
+  // El PIN ya no alcanza: hace falta una cuenta confirmada.
+  for (const token of ['', 'falso', 'sin-confirmar', 'anonimo'])
+    assert.equal((await req('POST', '', token, { name: 'A', pin: 'mi-pin-123' })).status, 401, token)
   down = true
-  assert.equal((await req('POST', '/canciones', 'bueno', song)).status, 502)
+  assert.equal((await req('POST', '', 'bueno', { name: 'A' })).status, 502)
   down = false
-  assert.equal((await req('POST', '/canciones', 'bueno', song)).status, 200)
+  const made = await (await req('POST', '', 'bueno', { name: 'A', code: 'fiesta ana' })).json()
+  assert.equal(made.code, 'FIESTAANA')
+  // Los invitados entran y agregan solo con el código, sin cuenta.
+  assert.equal((await req('GET', '/fiestaana')).status, 200)
+  assert.equal((await req('POST', '/fiestaana/canciones', '', { singer: 'Ana', link: 'https://youtu.be/abcdefghijk' })).status, 200)
+})
+
+test('código elegido: formato, repetido y reutilizable al vencer', async () => {
+  assert.equal((await createParty(db, 'A', ' Peña-26 ')).code, 'PENA26')
+  await rejects(createParty(db, 'B', 'pena26'), 409)
+  for (const bad of ['abc', 'a'.repeat(13), 'hola/../x', 'hola!']) await rejects(createParty(db, 'B', bad), 400)
+  await db.query(`update karaoke.parties set expires_at = now() where code = 'PENA26'`)
+  assert.equal((await createParty(db, 'C', 'pena26')).code, 'PENA26')
+  assert.match((await createParty(db, 'D', '')).code, /^[A-Z0-9]{5}$/)
 })

@@ -7,7 +7,7 @@ Tus amigos escanean un QR, buscan una canción o pegan un enlace de YouTube, pon
 
 ## Usarla
 
-- En la computadora conectada a la TV: **Organizar una fiesta**, escribe el PIN y pulsa **Empezar el karaoke**.
+- En la computadora conectada a la TV: **Organizar una fiesta**, escribe el PIN (o entra con tu correo), elige un código si quieres, y pulsa **Empezar el karaoke**.
 - Tus amigos escanean el QR o escriben el código.
 - **Copiar enlace de control** te permite saltar o quitar canciones desde tu celular. No lo compartas: quien lo tenga controla la fiesta.
 
@@ -21,7 +21,7 @@ El secreto `HOST_PIN` (Edge Functions > Secrets) es el PIN para crear fiestas. N
 
 1. Conecta un servicio de correo (SMTP) en **Authentication > Emails > SMTP Settings**. El correo incluido en Supabase solo llega a tu equipo.
 2. En **Authentication > Emails > Templates**, usa `{{ .Token }}` en lugar del enlace en **Confirm sign up** y en **Magic link or OTP**.
-3. Agrega el secreto `LOGIN_REQUIRED` con valor `1`. Desde ese momento hay que entrar con correo para buscar o agregar canciones; ver la fila y la pantalla de la TV no lo piden. Quita el secreto para volver a dejarlo abierto.
+3. Agrega el secreto `LOGIN_REQUIRED` con valor `1`. Desde ese momento, crear una fiesta pide entrar con correo en lugar del PIN. Los invitados siguen entrando solo con el código. Quita el secreto para volver al PIN.
 
 ## Límites
 

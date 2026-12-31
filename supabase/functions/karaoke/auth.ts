@@ -13,8 +13,7 @@ function publicKey(): string {
 
 /** Exige una sesión de Supabase Auth con el correo confirmado. */
 export async function checkLogin(req: Request): Promise<void> {
-  if (!loginRequired()) return
-  const denied = new UserError(401, 'Entra con tu correo para elegir canciones.')
+  const denied = new UserError(401, 'Entra con tu correo para crear una fiesta.')
   const authorization = req.headers.get('authorization') ?? ''
   if (!/^Bearer \S+$/i.test(authorization)) throw denied
   const down = new UserError(502, 'No pudimos revisar tu sesión. Intenta otra vez.')

@@ -28,8 +28,8 @@ export function Login() {
   }
 
   return (
-    <section>
-      <h2>Entra para elegir tu canción</h2>
+    <>
+      <p>Necesitas una cuenta para crear una fiesta. Tus invitados no: entran solo con el código.</p>
       <form onSubmit={submit}>
         {sent ? (
           <>
@@ -55,11 +55,11 @@ export function Login() {
                 autoComplete="email" aria-describedby="email-help" />
               <button className="primary" disabled={busy}>{busy ? 'Enviando…' : 'Enviar código'}</button>
             </div>
-            <p id="email-help" className="small help">Te llega un código para entrar. No necesitas contraseña y los demás no ven tu correo.</p>
+            <p id="email-help" className="small help">Te llega un código para entrar. No necesitas contraseña.</p>
           </>
         )}
         <div aria-live="polite">{error && <p className="error">{error}</p>}</div>
       </form>
-    </section>
+    </>
   )
 }

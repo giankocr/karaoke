@@ -2,8 +2,6 @@
 import Link from 'next/link'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { videoIdFromText } from '@/supabase/functions/karaoke/link.ts'
-import { Login } from './Login.tsx'
-import { signOut, useSession } from '@/lib/session.ts'
 import { api, clock, savedName, screenPath, useCode, useParty, write } from '@/lib/client.ts'
 import type { Found, PartyState, Song } from '@/supabase/functions/karaoke/types.ts'
 
@@ -15,7 +13,6 @@ export function GuestPage() {
 
 function Guest({ code }: { code: string }) {
   const { party, error, refresh, apply } = useParty(code, 5000)
-  const email = useSession()
   const [name, setName] = useState('')
   const [text, setText] = useState('')
   const [videos, setVideos] = useState<Found[] | null>(null)
@@ -37,7 +34,7 @@ function Guest({ code }: { code: string }) {
     if (isLink) return add(text, 'form')
     setBusy('form'); setNotice(null)
     try {
-      setVideos((await api<{ videos: Found[] }>(`/${code}/buscar?q=${encodeURIComponent(text)}`, code, { login: true })).videos)
+      setVideos((await api<{ videos: Found[] }>(`/${code}/buscar?q=${encodeURIComponent(text)}`, code)).videos)
     } catch (err) { setVideos(null); fail(err) } finally { setBusy('') }
   }
 
@@ -50,7 +47,7 @@ function Guest({ code }: { code: string }) {
     setBusy(button); setNotice(null)
     try {
       const { title, position } = await api<{ title: string; position: number }>(`/${code}/canciones`, code, {
-        method: 'POST', body: { singer: name, link }, login: true,
+        method: 'POST', body: { singer: name, link },
       })
       setNotice({ text: `Listo, ${name.trim()}. “${title}” quedó en el puesto ${position}.` })
       setText(''); setVideos(null)
@@ -88,10 +85,7 @@ function Guest({ code }: { code: string }) {
         )}
       </header>
       <main>
-        {party.loginRequired && !email ? <Login /> : <section>
-          {party.loginRequired && (
-            <p className="small session">Entraste como {email}. <button className="plain" onClick={signOut}>Salir</button></p>
-          )}
+        <section>
           <label htmlFor="singer">¿Quién canta?</label>
           <input id="singer" ref={nameInput} value={name} maxLength={40} placeholder="Tu nombre" autoComplete="given-name"
             onChange={(e) => { setName(e.target.value); write('karaoke:nombre', e.target.value) }} />
@@ -129,7 +123,7 @@ function Guest({ code }: { code: string }) {
               ))}
             </ul>
           )}
-        </section>}
+        </section>
         <section>
           <h2>Siguen en la fila</h2>
           {party.queue.length === 0

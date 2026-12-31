@@ -1,4 +1,4 @@
-import { checkLogin } from './auth.ts'
+import { checkLogin, loginRequired } from './auth.ts'
 import type { Db } from './db.ts'
 import { UserError } from './errors.ts'
 import { addSong, advance, checkHostPin, createParty, findParty, getState, removeSong } from './queue.ts'
@@ -27,22 +27,24 @@ async function route(req: Request, open: () => Promise<Db>): Promise<unknown> {
   if (root !== 'fiestas' || extra) throw missing
 
   switch (`${req.method} ${action ?? (code ? 'fiesta' : '')}${id ? '/id' : ''}`) {
+    case 'GET ':
+      return { loginRequired: loginRequired() }
     case 'POST ': {
-      const { name, pin } = await body()
-      checkHostPin(pin)
-      return createParty(await open(), name)
+      const { name, pin, code: chosen } = await body()
+      // Con el login activo, la cuenta reemplaza al PIN. Los invitados nunca necesitan cuenta.
+      if (loginRequired()) await checkLogin(req)
+      else checkHostPin(pin)
+      return createParty(await open(), name, chosen)
     }
     case 'GET fiesta':
       return getState(await open(), code, guest, host)
     case 'GET buscar': {
-      await checkLogin(req)
       const db = await open()
       // Solo quien está en una fiesta activa puede gastar búsquedas de YouTube.
       await findParty(db, code)
       return { videos: await search(db, url.searchParams.get('q') ?? '') }
     }
     case 'POST canciones': {
-      await checkLogin(req)
       const { singer, link } = await body()
       const videoId = videoIdFromText(link)
       if (!videoId) throw new UserError(400, 'Eso no parece un enlace de un video de YouTube. Cópialo desde “Compartir”.')

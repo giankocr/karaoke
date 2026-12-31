@@ -13,7 +13,6 @@ export type PartyState = {
   code: string
   name: string
   isHost: boolean
-  loginRequired: boolean
   current: Song | null
   queue: Song[]
 }

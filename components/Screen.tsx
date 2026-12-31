@@ -146,7 +146,7 @@ function Screen({ code }: { code: string }) {
       <aside>
         <div className="qr" role="img" aria-label={`Código QR para entrar a la fiesta ${code}`} dangerouslySetInnerHTML={{ __html: join.qr }} />
         <p className="small">Escanea o entra a {join.host}</p>
-        <p className="code">{code}</p>
+        <p className={code.length > 8 ? "code long" : "code"}>{code}</p>
         <h2>Siguen</h2>
         {party.queue.length === 0 ? <p>La fila está vacía.</p> : (
           <ol className="queue">

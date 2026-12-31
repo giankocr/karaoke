@@ -1,4 +1,3 @@
-import { loginRequired } from './auth.ts'
 import { createHash, randomBytes, randomInt, timingSafeEqual } from 'node:crypto'
 import { Buffer } from 'node:buffer'
 import process from 'node:process'
@@ -27,16 +26,27 @@ export function checkHostPin(pin: unknown) {
   if (typeof pin !== 'string' || !same(pin.trim(), expected)) throw new UserError(403, 'Ese PIN no es correcto.')
 }
 
-export async function createParty(db: Db, name: unknown) {
+/** Código elegido por quien organiza: "Cumple Ana" → "CUMPLEANA". Vacío si no eligió uno. */
+function chosenCode(value: unknown): string {
+  const text = typeof value === 'string' ? value.normalize('NFD').replace(/[\u0300-\u036f\s-]/g, '').toUpperCase() : ''
+  if (text && !/^[A-Z0-9]{4,12}$/.test(text)) throw new UserError(400, 'El código debe tener entre 4 y 12 letras o números.')
+  return text
+}
+
+export async function createParty(db: Db, name: unknown, wanted?: unknown) {
   const partyName = cleanText(name, 60, 'Ponle un nombre a la fiesta.')
+  const chosen = chosenCode(wanted)
+  // Un código de una fiesta vencida vuelve a quedar libre.
+  if (chosen) await db.query(`delete from karaoke.parties where code = $1 and expires_at <= now()`, [chosen])
   const hostToken = randomBytes(24).toString('base64url')
   for (let i = 0; i < 5; i++) {
-    const code = Array.from({ length: 5 }, () => ALPHABET[randomInt(ALPHABET.length)]).join('')
+    const code = chosen || Array.from({ length: 5 }, () => ALPHABET[randomInt(ALPHABET.length)]).join('')
     const [row] = await db.query(
       `insert into karaoke.parties (code, name, host_hash, expires_at)
        values ($1, $2, $3, now() + make_interval(hours => $4)) on conflict (code) do nothing returning code`,
       [code, partyName, hash(hostToken), PARTY_HOURS])
     if (row) return { code, hostToken }
+    if (chosen) throw new UserError(409, 'Ese código ya está en uso. Prueba con otro.')
   }
   throw new Error('No se pudo generar un código libre')
 }
@@ -62,7 +72,7 @@ export async function getState(db: Db, code: string, guest: string, host: string
   })
   const playing = rows.find((r) => r.status === 'playing')
   return {
-    code: party.code, name: party.name, isHost: isHost(party, host), loginRequired: loginRequired(),
+    code: party.code, name: party.name, isHost: isHost(party, host),
     current: playing ? song(playing) : null,
     queue: rows.filter((r) => r.status === 'queued').map(song),
   }
