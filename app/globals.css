@@ -61,6 +61,7 @@ button:disabled { opacity: .6; cursor: default; }
 .help { color: var(--muted); margin-top: 8px; }
 .help a { color: var(--blue); font-weight: 600; }
 .quiet { border-color: transparent; padding: 0 8px; color: var(--bad); }
+.plain { border-color: transparent; background: none; padding: 0 8px; text-decoration: underline; }
 
 .tv { height: 100dvh; display: grid; grid-template: minmax(0, 1fr) auto / minmax(0, 1fr) clamp(240px, 22vw, 420px); background: var(--deep); color: #fff; font-size: clamp(1rem, 1.25vw, 1.6rem); }
 .stage { position: relative; background: var(--blue); min-height: 0; }

@@ -1,3 +1,4 @@
+import { checkLogin } from './auth.ts'
 import type { Db } from './db.ts'
 import { UserError } from './errors.ts'
 import { addSong, advance, checkHostPin, createParty, findParty, getState, removeSong } from './queue.ts'
@@ -8,7 +9,7 @@ import { getVideo, search } from './youtube.ts'
 const CORS = {
   'access-control-allow-origin': '*',
   'access-control-allow-methods': 'GET, POST, DELETE, OPTIONS',
-  'access-control-allow-headers': 'content-type, x-guest, x-host',
+  'access-control-allow-headers': 'authorization, content-type, x-guest, x-host',
   'access-control-max-age': '86400',
 }
 
@@ -34,12 +35,14 @@ async function route(req: Request, open: () => Promise<Db>): Promise<unknown> {
     case 'GET fiesta':
       return getState(await open(), code, guest, host)
     case 'GET buscar': {
+      await checkLogin(req)
       const db = await open()
       // Solo quien está en una fiesta activa puede gastar búsquedas de YouTube.
       await findParty(db, code)
       return { videos: await search(db, url.searchParams.get('q') ?? '') }
     }
     case 'POST canciones': {
+      await checkLogin(req)
       const { singer, link } = await body()
       const videoId = videoIdFromText(link)
       if (!videoId) throw new UserError(400, 'Eso no parece un enlace de un video de YouTube. Cópialo desde “Compartir”.')

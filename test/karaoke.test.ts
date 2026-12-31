@@ -152,3 +152,36 @@ test('la API responde rutas, permisos y CORS', async () => {
   assert.equal(pre.status, 204)
   assert.match(pre.headers.get('access-control-allow-headers')!, /x-guest/)
 })
+
+test('login: con LOGIN_REQUIRED solo entra quien confirmó su correo', async (t) => {
+  t.after(() => { delete process.env.LOGIN_REQUIRED; delete process.env.SUPABASE_URL })
+  const users: Record<string, unknown> = {
+    bueno: { email: 'a@ejemplo.com', email_confirmed_at: '2026-01-01' },
+    'sin-confirmar': { email: 'b@ejemplo.com' }, anonimo: { is_anonymous: true },
+  }
+  let down = false
+  globalThis.fetch = (async (url: string, init: any) => {
+    assert.equal(url, 'https://x.supabase.co/auth/v1/user')
+    if (down) return new Response('', { status: 503 })
+    const user = users[init.headers.authorization.slice(7)]
+    return Response.json(user ?? {}, { status: user ? 200 : 403 })
+  }) as typeof fetch
+  await db.query(`insert into karaoke.videos (id, title, channel) values ('abcdefghijk', 'Tema', 'C') on conflict do nothing`)
+  process.env.SUPABASE_URL = 'https://x.supabase.co'
+  const req = (method: string, path: string, token = '', body?: unknown) => handle(new Request(
+    `https://x.supabase.co/karaoke/fiestas/${code}${path}`,
+    { method, headers: { 'x-guest': ANA, ...(token ? { authorization: `Bearer ${token}` } : {}) }, body: body ? JSON.stringify(body) : undefined }), async () => db)
+  const song = { singer: 'Ana', link: 'https://youtu.be/abcdefghijk' }
+
+  assert.equal((await (await req('GET', '')).json()).loginRequired, false)
+  process.env.LOGIN_REQUIRED = '1'
+  assert.equal((await (await req('GET', '')).json()).loginRequired, true)
+  for (const token of ['', 'falso', 'sin-confirmar', 'anonimo']) {
+    assert.equal((await req('POST', '/canciones', token, song)).status, 401, token)
+    assert.equal((await req('GET', '/buscar?q=hola', token)).status, 401, token)
+  }
+  down = true
+  assert.equal((await req('POST', '/canciones', 'bueno', song)).status, 502)
+  down = false
+  assert.equal((await req('POST', '/canciones', 'bueno', song)).status, 200)
+})

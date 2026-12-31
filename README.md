@@ -17,6 +17,12 @@ El secreto `HOST_PIN` (Edge Functions > Secrets) es el PIN para crear fiestas. N
 
 `YOUTUBE_API_KEY` activa la búsqueda por nombre: es una clave gratuita de **YouTube Data API v3**, creada en https://console.cloud.google.com. Sin ella se puede seguir pegando enlaces.
 
+### Login con código al correo
+
+1. Conecta un servicio de correo (SMTP) en **Authentication > Emails > SMTP Settings**. El correo incluido en Supabase solo llega a tu equipo.
+2. En **Authentication > Emails > Templates**, usa `{{ .Token }}` en lugar del enlace en **Confirm sign up** y en **Magic link or OTP**.
+3. Agrega el secreto `LOGIN_REQUIRED` con valor `1`. Desde ese momento hay que entrar con correo para buscar o agregar canciones; ver la fila y la pantalla de la TV no lo piden. Quita el secreto para volver a dejarlo abierto.
+
 ## Límites
 
 - YouTube permite 100 búsquedas gratis al día. Las repetidas se guardan 7 días y no cuentan; pegar un enlace tampoco.
@@ -25,7 +31,7 @@ El secreto `HOST_PIN` (Edge Functions > Secrets) es el PIN para crear fiestas. N
 
 ## Probar en tu computadora
 
-Necesita Node 22.18 o superior. No requiere cuenta de Supabase: usa una base local en `.data/`. El PIN local es `local`.
+Necesita Node 22.18 o superior. No requiere cuenta de Supabase: usa una base local en `.data/`. El PIN local es `local` y el código de acceso siempre es `123456` (no se envía ningún correo).
 
     npm install
     npm run dev

@@ -1,9 +1,11 @@
 'use client'
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { accessToken, clearSession } from './session.ts'
 import type { PartyState } from '../supabase/functions/karaoke/types.ts'
 
+import { API, ApiError, read, write } from './base.ts'
+export { ApiError, write }
 export const BASE = process.env.NEXT_PUBLIC_BASE_PATH ?? ''
-const API = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000/karaoke'
 
 export const guestPath = (code: string) => `/f/?c=${code}`
 export const screenPath = (code: string) => `/tv/?c=${code}`
@@ -17,8 +19,6 @@ export function useCode() {
   return code
 }
 
-const read = (key: string) => { try { return localStorage.getItem(key) ?? '' } catch { return '' } }
-export const write = (key: string, value: string) => { try { localStorage.setItem(key, value) } catch { /* modo privado */ } }
 export const savedName = () => read('karaoke:nombre')
 export const saveHost = (code: string, token: string) => write(`karaoke:host:${code}`, token)
 export const hostToken = (code: string) => read(`karaoke:host:${code}`)
@@ -41,22 +41,20 @@ export function takeHostFromLink(code: string) {
   history.replaceState(null, '', location.pathname + location.search)
 }
 
-export class ApiError extends Error {
-  status: number
-  constructor(status: number, message: string) { super(message); this.status = status }
-}
-
-export async function api<T>(path: string, code = '', init: { method?: string; body?: unknown } = {}): Promise<T> {
+export async function api<T>(path: string, code = '', init: { method?: string; body?: unknown; login?: boolean } = {}): Promise<T> {
+  const token = init.login ? await accessToken() : ''
   const res = await fetch(`${API}/fiestas${path}`, {
     method: init.method ?? 'GET',
     headers: {
       'x-guest': guestToken(), 'x-host': code ? hostToken(code) : '',
+      ...(token ? { authorization: `Bearer ${token}` } : {}),
       ...(init.body === undefined ? {} : { 'content-type': 'application/json' }),
     },
     body: init.body === undefined ? undefined : JSON.stringify(init.body),
     signal: AbortSignal.timeout(20000),
   }).catch(() => { throw new ApiError(0, 'Sin conexión. Revisa tu internet e intenta otra vez.') })
   const data = await res.json().catch(() => ({}))
+  if (res.status === 401) clearSession()
   if (!res.ok) throw new ApiError(res.status, data.error ?? 'Algo falló. Intenta otra vez.')
   return data as T
 }

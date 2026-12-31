@@ -1,3 +1,4 @@
+import { loginRequired } from './auth.ts'
 import { createHash, randomBytes, randomInt, timingSafeEqual } from 'node:crypto'
 import { Buffer } from 'node:buffer'
 import process from 'node:process'
@@ -61,7 +62,7 @@ export async function getState(db: Db, code: string, guest: string, host: string
   })
   const playing = rows.find((r) => r.status === 'playing')
   return {
-    code: party.code, name: party.name, isHost: isHost(party, host),
+    code: party.code, name: party.name, isHost: isHost(party, host), loginRequired: loginRequired(),
     current: playing ? song(playing) : null,
     queue: rows.filter((r) => r.status === 'queued').map(song),
   }
