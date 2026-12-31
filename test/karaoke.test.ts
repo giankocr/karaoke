@@ -4,7 +4,8 @@ import { localDb } from '../scripts/local-db.ts'
 import type { Db } from '../supabase/functions/karaoke/db.ts'
 import { handle } from '../supabase/functions/karaoke/handler.ts'
 import { addSong, advance, checkHostPin, createParty, getState, removeSong } from '../supabase/functions/karaoke/queue.ts'
-import { getVideo, videoIdFromText } from '../supabase/functions/karaoke/youtube.ts'
+import { videoIdFromText } from '../supabase/functions/karaoke/link.ts'
+import { getVideo, parseDuration, search, searchTerm } from '../supabase/functions/karaoke/youtube.ts'
 
 const ANA = 'ana-token-ana-token', BETO = 'beto-token-beto-token'
 const vid = (n: number) => ({ id: `video${String(n).padStart(6, '0')}`, title: `Canción ${n}`, channel: 'Canal' })
@@ -14,7 +15,7 @@ let db: Db, code: string, host: string
 const realFetch = globalThis.fetch
 before(async () => { db = await localDb() })
 beforeEach(async () => { ({ code, hostToken: host } = await createParty(db, 'Cumple')) })
-afterEach(() => { globalThis.fetch = realFetch; delete process.env.HOST_PIN })
+afterEach(() => { globalThis.fetch = realFetch; delete process.env.YOUTUBE_API_KEY; delete process.env.HOST_PIN })
 
 test('la fila respeta el orden en que se eligió', async () => {
   await addSong(db, code, ANA, ' Ana ', vid(1))
@@ -100,6 +101,36 @@ test('datos del video: guarda, reutiliza y explica los errores', async () => {
   await rejects(getVideo(db, 'bbbbbbbbbbb'), 422)
   globalThis.fetch = (async () => new Response('', { status: 404 })) as any
   await rejects(getVideo(db, 'ccccccccccc'), 404)
+})
+
+test('la búsqueda conserva el orden, filtra y reutiliza resultados', async () => {
+  assert.equal(parseDuration('PT1H4M9S'), 3849)
+  assert.equal(parseDuration('P0D'), null)
+  assert.equal(searchTerm('  Luis   Miguel '), 'luis miguel karaoke')
+  assert.equal(searchTerm('Karaoke Selena'), 'karaoke selena')
+  process.env.YOUTUBE_API_KEY = 'prueba'
+  let calls = 0
+  globalThis.fetch = (async (url: string) => {
+    calls++
+    assert.ok(!url.includes('prueba'), 'la clave no viaja en la URL')
+    return Response.json({ items: url.includes('/search?')
+      ? [1, 2, 3].map((n) => ({ id: { videoId: vid(n).id } }))
+      : [3, 2, 1].map((n) => ({ id: vid(n).id, snippet: { title: `T & ${n}`, channelTitle: 'C' },
+          contentDetails: { duration: 'PT3M' }, status: { embeddable: n !== 2 } })) })
+  }) as any
+  const a = await search(db, 'Selena')
+  assert.deepEqual(a.map((v) => [v.title, v.seconds]), [['T & 1', 180], ['T & 3', 180]])
+  assert.deepEqual(await search(db, ' SELENA '), a)
+  assert.equal((await getVideo(db, vid(1).id)).title, 'T & 1')
+  assert.equal(calls, 2)
+})
+
+test('cuota agotada y clave faltante invitan a pegar el enlace', async () => {
+  await rejects(search(db, 'algo sin clave'), 503)
+  process.env.YOUTUBE_API_KEY = 'prueba'
+  globalThis.fetch = (async () => Response.json(
+    { error: { errors: [{ reason: 'quotaExceeded' }] } }, { status: 403 })) as any
+  await rejects(search(db, 'algo nuevo'), 429)
 })
 
 test('la API responde rutas, permisos y CORS', async () => {

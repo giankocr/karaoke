@@ -1,7 +1,8 @@
 import type { Db } from './db.ts'
 import { UserError } from './errors.ts'
 import { addSong, advance, checkHostPin, createParty, findParty, getState, removeSong } from './queue.ts'
-import { getVideo, videoIdFromText } from './youtube.ts'
+import { videoIdFromText } from './link.ts'
+import { getVideo, search } from './youtube.ts'
 
 // Sin cookies: los permisos viajan en x-guest y x-host, así que "*" es seguro.
 const CORS = {
@@ -12,7 +13,8 @@ const CORS = {
 }
 
 async function route(req: Request, open: () => Promise<Db>): Promise<unknown> {
-  const [root, code, action, id, extra] = new URL(req.url).pathname.split('/').filter(Boolean).slice(1)
+  const url = new URL(req.url)
+  const [root, code, action, id, extra] = url.pathname.split('/').filter(Boolean).slice(1)
   const guest = (req.headers.get('x-guest') ?? '').slice(0, 100)
   const host = (req.headers.get('x-host') ?? '').slice(0, 100)
   const body = async () => {
@@ -31,6 +33,12 @@ async function route(req: Request, open: () => Promise<Db>): Promise<unknown> {
     }
     case 'GET fiesta':
       return getState(await open(), code, guest, host)
+    case 'GET buscar': {
+      const db = await open()
+      // Solo quien está en una fiesta activa puede gastar búsquedas de YouTube.
+      await findParty(db, code)
+      return { videos: await search(db, url.searchParams.get('q') ?? '') }
+    }
     case 'POST canciones': {
       const { singer, link } = await body()
       const videoId = videoIdFromText(link)
