@@ -6,6 +6,7 @@ export function Login() {
   const [email, setEmail] = useState('')
   const [code, setCode] = useState('')
   const [sent, setSent] = useState(false)
+  const [fresh, setFresh] = useState(true)
   const [busy, setBusy] = useState(false)
   const [wait, setWait] = useState(0)
   const [error, setError] = useState('')
@@ -20,7 +21,7 @@ export function Login() {
     setBusy(true); setError('')
     try { await action() } catch (e) { setError((e as Error).message) } finally { setBusy(false) }
   }
-  const send = () => run(async () => { await sendCode(email.trim()); setSent(true); setCode(''); setWait(60) })
+  const send = () => run(async () => { setFresh(await sendCode(email.trim())); setSent(true); setCode(''); setWait(60) })
   const submit = (e: FormEvent) => {
     e.preventDefault()
     if (sent) run(() => verifyCode(email.trim(), code.trim()))
@@ -33,7 +34,9 @@ export function Login() {
       <form onSubmit={submit}>
         {sent ? (
           <>
-            <p>Enviamos un código a {email.trim()}. Si no lo ves, revisa el correo no deseado.</p>
+            <p>{fresh
+              ? `Enviamos un código a ${email.trim()}. Si no lo ves, revisa el correo no deseado.`
+              : `Hay que esperar para enviar otro código. Si ya te llegó uno a ${email.trim()}, escríbelo aquí.`}</p>
             <label htmlFor="otp">Código</label>
             <div className="row">
               <input id="otp" key="otp" value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))} required autoFocus

@@ -54,7 +54,13 @@ function keep(data: any, email: string) {
   return s
 }
 
-export const sendCode = (email: string) => auth('otp', { email, create_user: true })
+/** Devuelve false si Supabase pidió esperar: el código anterior sigue sirviendo. */
+export async function sendCode(email: string): Promise<boolean> {
+  try { await auth('otp', { email, create_user: true }); return true } catch (e) {
+    if ((e as ApiError).message === MESSAGES.over_email_send_rate_limit) return false
+    throw e
+  }
+}
 export const verifyCode = async (email: string, token: string) => { keep(await auth('verify', { type: 'email', email, token }), email) }
 
 export function signOut() {
