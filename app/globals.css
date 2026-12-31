@@ -62,6 +62,9 @@ button:disabled { opacity: .6; cursor: default; }
 .help { color: var(--muted); margin-top: 8px; }
 .help a { color: var(--blue); font-weight: 600; }
 .home .help { color: #d5dcff; }
+.manage { grid-column: 2 / -1; display: flex; flex-wrap: wrap; gap: 8px; }
+.past li { grid-template-columns: 1fr auto; }
+select { font: inherit; font-weight: 600; color: inherit; background: #fff; min-height: 44px; padding: 0 10px; border: 2px solid var(--line); border-radius: 10px; }
 .quiet { border-color: transparent; padding: 0 8px; color: var(--bad); }
 .plain { border-color: transparent; background: none; padding: 0 8px; text-decoration: underline; }
 

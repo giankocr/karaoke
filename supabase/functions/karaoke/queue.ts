@@ -1,13 +1,14 @@
 import { createHash, randomBytes, randomInt, timingSafeEqual } from 'node:crypto'
 import { Buffer } from 'node:buffer'
 import process from 'node:process'
-import type { Db, Row } from './db.ts'
+import type { Db, Query, Row } from './db.ts'
 import { UserError } from './errors.ts'
-import type { PartyState, Song, Video } from './types.ts'
+import type { PartyState, Song, Status, Video } from './types.ts'
 
 // Sin vocales ni caracteres que se confundan al dictarlos (0/O, 1/I/L).
 const ALPHABET = 'BCDFGHJKMNPQRSTVWXYZ23456789'
 const PARTY_HOURS = 48
+const ORDER = 'coalesce(position, id)'
 const MAX_PER_GUEST = 10
 const MAX_PER_PARTY = 200
 
@@ -36,8 +37,8 @@ function chosenCode(value: unknown): string {
 export async function createParty(db: Db, name: unknown, wanted?: unknown) {
   const partyName = cleanText(name, 60, 'Ponle un nombre a la fiesta.')
   const chosen = chosenCode(wanted)
-  // Un código de una fiesta vencida vuelve a quedar libre.
-  if (chosen) await db.query(`delete from karaoke.parties where code = $1 and expires_at <= now()`, [chosen])
+  // Un código de una fiesta vencida vuelve a quedar libre; esa fiesta y sus canciones se conservan.
+  if (chosen) await db.query(`update karaoke.parties set code = code || '-' || id where code = $1 and expires_at <= now()`, [chosen])
   const hostToken = randomBytes(24).toString('base64url')
   for (let i = 0; i < 5; i++) {
     const code = chosen || Array.from({ length: 5 }, () => ALPHABET[randomInt(ALPHABET.length)]).join('')
@@ -65,16 +66,22 @@ export async function getState(db: Db, code: string, guest: string, host: string
   const party = await findParty(db, code)
   const rows = await db.query(
     `select id, singer, guest_hash, video_id, title, channel, status from karaoke.songs
-     where party_id = $1 and status in ('playing', 'queued') order by id`, [party.id])
+     where party_id = $1 and status in ('playing', 'queued') order by ${ORDER}`, [party.id])
+  const admin = isHost(party, host)
+  const past = await db.query(
+    `select id, singer, guest_hash, video_id, title, channel, status from karaoke.songs
+     where party_id = $1 and (status in ('done', 'skipped') or ($2 and status = 'removed'))
+     order by coalesce(finished_at, created_at) desc, id desc limit 200`, [party.id, admin])
   const me = guest ? hash(guest) : null
   const song = (r: Row): Song => ({
     id: r.id, singer: r.singer, videoId: r.video_id, title: r.title, channel: r.channel, mine: r.guest_hash === me,
   })
   const playing = rows.find((r) => r.status === 'playing')
   return {
-    code: party.code, name: party.name, isHost: isHost(party, host),
+    code: party.code, name: party.name, isHost: admin,
     current: playing ? song(playing) : null,
     queue: rows.filter((r) => r.status === 'queued').map(song),
+    history: past.map((r) => ({ ...song(r), status: r.status })),
   }
 }
 
@@ -103,7 +110,7 @@ export async function addSong(db: Db, code: string, guest: string, singer: unkno
 export async function removeSong(db: Db, code: string, id: number, guest: string, host: string) {
   const party = await findParty(db, code)
   const rows = await db.query(
-    `update karaoke.songs set status = 'removed'
+    `update karaoke.songs set status = 'removed', finished_at = now()
      where id = $1 and party_id = $2 and status = 'queued' and ($3 or guest_hash = $4) returning id`,
     [id, party.id, isHost(party, host), hash(guest)])
   if (!rows.length) throw new UserError(409, 'Esa canción ya no está en la fila o no es tuya.')
@@ -120,9 +127,55 @@ export async function advance(db: Db, code: string, host: string, from: number |
     await q(`select id from karaoke.parties where id = $1 for update`, [party.id])
     const [playing] = await q(`select id from karaoke.songs where party_id = $1 and status = 'playing'`, [party.id])
     if ((playing?.id ?? null) !== from) return
-    if (playing) await q(`update karaoke.songs set status = $2 where id = $1`, [playing.id, skipped ? 'skipped' : 'done'])
+    if (playing) await q(`update karaoke.songs set status = $2, finished_at = now() where id = $1`, [playing.id, skipped ? 'skipped' : 'done'])
     await q(
       `update karaoke.songs set status = 'playing' where id =
-         (select id from karaoke.songs where party_id = $1 and status = 'queued' order by id limit 1)`, [party.id])
+         (select id from karaoke.songs where party_id = $1 and status = 'queued' order by ${ORDER} limit 1)`, [party.id])
+  })
+}
+
+async function asHost<T>(db: Db, code: string, host: string, fn: (q: Query, partyId: number) => Promise<T>): Promise<T> {
+  const party = await findParty(db, code)
+  if (!isHost(party, host)) throw new UserError(403, 'Solo quien organiza puede cambiar la fila.')
+  return db.tx(async (q) => {
+    await q(`select id from karaoke.parties where id = $1 for update`, [party.id])
+    return fn(q, party.id)
+  })
+}
+
+const queued = (q: Query, partyId: number) =>
+  q(`select id, ${ORDER} as place from karaoke.songs where party_id = $1 and status = 'queued' order by ${ORDER}`, [partyId])
+
+/** Reparte los mismos lugares en el orden nuevo: así las canciones que lleguen después siguen quedando al final. */
+async function place(q: Query, songs: Row[]) {
+  const places = songs.map((s) => s.place as number).sort((a, b) => a - b)
+  for (const [i, s] of songs.entries()) {
+    if (s.place !== places[i]) await q(`update karaoke.songs set position = $2 where id = $1`, [s.id, places[i]])
+  }
+}
+
+/** Pone la canción `id` justo antes de `before`, o al final si es null. */
+export function moveSong(db: Db, code: string, host: string, id: number, before: number | null) {
+  return asHost(db, code, host, async (q, partyId) => {
+    const songs = await queued(q, partyId)
+    const song = songs.find((s) => s.id === id)
+    const rest = songs.filter((s) => s.id !== id)
+    const at = before === null ? rest.length : rest.findIndex((s) => s.id === before)
+    if (!song || at < 0) throw new UserError(409, 'La fila cambió. Intenta otra vez.')
+    await place(q, [...rest.slice(0, at), song, ...rest.slice(at)])
+  })
+}
+
+/** Cambia el estado a mano. Al volver a la fila, la canción queda de última. */
+export function setStatus(db: Db, code: string, host: string, id: number, status: Status) {
+  return asHost(db, code, host, async (q, partyId) => {
+    const [song] = await q(`select id, status, ${ORDER} as place from karaoke.songs where id = $1 and party_id = $2`, [id, partyId])
+    if (!song) throw new UserError(404, 'Esa canción no es de esta fiesta.')
+    if (song.status === 'playing') throw new UserError(409, 'Esa canción está sonando. Termínala o sáltala primero.')
+    if (song.status === status) return
+    if (status === 'queued') await place(q, [...await queued(q, partyId), song])
+    await q(
+      `update karaoke.songs set status = $2, finished_at = case when $2 = 'queued' then null else coalesce(finished_at, now()) end
+       where id = $1`, [id, status])
   })
 }

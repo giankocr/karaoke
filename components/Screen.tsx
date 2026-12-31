@@ -159,6 +159,7 @@ function Screen({ code }: { code: string }) {
       </aside>
       <footer>
         <p className="onair" role="status">{problem || error?.message || (current ? `${current.singer}: ${current.title}` : party.name)}</p>
+        <a className="button" href={`${BASE}${guestPath(code)}`} target="_blank" rel="noreferrer">Administrar fila</a>
         <button onClick={copyControl}>{copied || 'Copiar enlace de control'}</button>
         <button onClick={() => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.()}>Pantalla completa</button>
         <button disabled={!current} onClick={() => current && next(current.id, true)}>Saltar canción</button>

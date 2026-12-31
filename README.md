@@ -11,6 +11,9 @@ Tus amigos escanean un QR, buscan una canción o pegan un enlace de YouTube, pon
 - Tus amigos escanean el QR o escriben el código.
 - **Copiar enlace de control** te permite saltar o quitar canciones desde tu celular. No lo compartas: quien lo tenga controla la fiesta.
 
+- Quien organiza ve **Subir**, **Bajar** y el estado de cada canción (En fila, Cantada, Saltada, Quitada) en la página de la fila. En la TV se abre con **Administrar fila**.
+- Las canciones nunca se borran de la base: solo cambian de estado.
+
 ## Configuración en Supabase
 
 El secreto `HOST_PIN` (Edge Functions > Secrets) es el PIN para crear fiestas. Nunca va en este repositorio.

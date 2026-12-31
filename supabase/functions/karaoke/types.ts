@@ -9,10 +9,15 @@ export type Song = {
   channel: string
   mine: boolean
 }
+/** Lo que quien organiza puede poner a mano; "playing" lo decide la pantalla. */
+export type Status = 'queued' | 'done' | 'skipped' | 'removed'
+export type PastSong = Song & { status: Status }
 export type PartyState = {
   code: string
   name: string
   isHost: boolean
   current: Song | null
   queue: Song[]
+  /** Ya cantadas o saltadas, la más reciente primero. Las quitadas solo las ve quien organiza. */
+  history: PastSong[]
 }

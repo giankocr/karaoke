@@ -3,7 +3,7 @@ import { afterEach, before, beforeEach, test } from 'node:test'
 import { localDb } from '../scripts/local-db.ts'
 import type { Db } from '../supabase/functions/karaoke/db.ts'
 import { handle } from '../supabase/functions/karaoke/handler.ts'
-import { addSong, advance, checkHostPin, createParty, getState, removeSong } from '../supabase/functions/karaoke/queue.ts'
+import { addSong, advance, checkHostPin, createParty, getState, moveSong, removeSong, setStatus } from '../supabase/functions/karaoke/queue.ts'
 import { videoIdFromText } from '../supabase/functions/karaoke/link.ts'
 import { getVideo, parseDuration, search, searchTerm } from '../supabase/functions/karaoke/youtube.ts'
 
@@ -193,6 +193,55 @@ test('código elegido: formato, repetido y reutilizable al vencer', async () => 
   await rejects(createParty(db, 'B', 'pena26'), 409)
   for (const bad of ['abc', 'a'.repeat(13), 'hola/../x', 'hola!']) await rejects(createParty(db, 'B', bad), 400)
   await db.query(`update karaoke.parties set expires_at = now() where code = 'PENA26'`)
+  const [old] = await db.query(`select id from karaoke.parties where code = 'PENA26'`)
+  await db.query(`insert into karaoke.songs (party_id, singer, guest_hash, video_id, title, channel) values ($1, 'A', 'h', 'v', 't', 'c')`, [old.id])
   assert.equal((await createParty(db, 'C', 'pena26')).code, 'PENA26')
+  assert.equal((await getState(db, 'PENA26', '', '')).queue.length, 0)
+  assert.equal((await db.query(`select 1 from karaoke.songs where party_id = $1`, [old.id])).length, 1, 'la fiesta vencida conserva sus canciones')
   assert.match((await createParty(db, 'D', '')).code, /^[A-Z0-9]{5}$/)
+})
+
+const titles = async () => (await getState(db, code, '', host)).queue.map((q) => q.title.slice(-1)).join('')
+
+test('orden: quien organiza mueve, y lo nuevo sigue llegando al final', async () => {
+  const ids: number[] = []
+  for (const n of [1, 2, 3, 4]) ids.push((await addSong(db, code, ANA, 'Ana', vid(n))).id)
+  await moveSong(db, code, host, ids[3], ids[0])
+  assert.equal(await titles(), '4123')
+  await moveSong(db, code, host, ids[0], null)
+  assert.equal(await titles(), '4231')
+  await addSong(db, code, BETO, 'Beto', vid(5))
+  assert.equal(await titles(), '42315')
+  await rejects(moveSong(db, code, 'falso', ids[0], null), 403)
+  await rejects(moveSong(db, code, host, ids[0], 999999), 409)
+  const other = await createParty(db, 'Otra')
+  await rejects(moveSong(db, other.code, other.hostToken, ids[0], null), 409)
+  await advance(db, code, host, null, false)
+  assert.equal((await getState(db, code, '', '')).current!.title, 'Canción 4')
+})
+
+test('estados: lo cantado se conserva y se puede corregir', async () => {
+  const ids: number[] = []
+  for (const n of [1, 2, 3]) ids.push((await addSong(db, code, ANA, 'Ana', vid(n))).id)
+  await advance(db, code, host, null, false)
+  await rejects(setStatus(db, code, host, ids[0], 'done'), 409)
+  await advance(db, code, host, ids[0], false)
+  await advance(db, code, host, ids[1], true)
+  const past = async (h: string) => (await getState(db, code, '', h)).history.map((s) => [s.title.slice(-1), s.status].join())
+  assert.deepEqual(await past(''), ['2,skipped', '1,done'])
+  await setStatus(db, code, host, ids[1], 'done')
+  assert.deepEqual(await past(''), ['2,done', '1,done'])
+  await addSong(db, code, BETO, 'Beto', vid(4))
+  await setStatus(db, code, host, ids[0], 'queued')
+  assert.equal(await titles(), '41')
+  await addSong(db, code, BETO, 'Beto', vid(5))
+  assert.equal(await titles(), '415')
+  await setStatus(db, code, host, ids[0], 'removed')
+  assert.deepEqual(await past(''), ['2,done'])
+  assert.deepEqual(await past(host), ['1,removed', '2,done'])
+  await rejects(setStatus(db, code, 'falso', ids[0], 'queued'), 403)
+  const other = await createParty(db, 'Otra')
+  await rejects(setStatus(db, other.code, other.hostToken, ids[0], 'queued'), 404)
+  const [{ n }] = await db.query(`select count(*)::int as n from karaoke.songs s join karaoke.parties p on p.id = s.party_id where p.code = $1`, [code])
+  assert.equal(n, 5)
 })

@@ -1,7 +1,8 @@
 import { checkLogin, loginRequired } from './auth.ts'
 import type { Db } from './db.ts'
 import { UserError } from './errors.ts'
-import { addSong, advance, checkHostPin, createParty, findParty, getState, removeSong } from './queue.ts'
+import { addSong, advance, checkHostPin, createParty, findParty, getState, moveSong, removeSong, setStatus } from './queue.ts'
+import type { Status } from './types.ts'
 import { videoIdFromText } from './link.ts'
 import { getVideo, search } from './youtube.ts'
 
@@ -55,6 +56,19 @@ async function route(req: Request, open: () => Promise<Db>): Promise<unknown> {
     case 'DELETE canciones/id':
       if (!/^\d{1,9}$/.test(id)) throw new UserError(400, 'Canción inválida.')
       return removeSong(await open(), code, Number(id), guest, host)
+    case 'POST canciones/id': {
+      if (!/^\d{1,9}$/.test(id)) throw new UserError(400, 'Canción inválida.')
+      const { status, before } = await body()
+      const db = await open()
+      if (status !== undefined) {
+        if (!['queued', 'done', 'skipped', 'removed'].includes(status as string)) throw new UserError(400, 'Estado inválido.')
+        await setStatus(db, code, host, Number(id), status as Status)
+      } else {
+        if (before !== null && !Number.isInteger(before)) throw new UserError(400, 'Canción inválida.')
+        await moveSong(db, code, host, Number(id), before as number | null)
+      }
+      return getState(db, code, guest, host)
+    }
     case 'POST siguiente': {
       const { from, skipped } = await body()
       if (from !== null && !Number.isInteger(from)) throw new UserError(400, 'Canción inválida.')

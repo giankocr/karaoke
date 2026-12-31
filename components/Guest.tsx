@@ -3,7 +3,9 @@ import Link from 'next/link'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { videoIdFromText } from '@/supabase/functions/karaoke/link.ts'
 import { api, clock, savedName, screenPath, useCode, useParty, write } from '@/lib/client.ts'
-import type { Found, PartyState, Song } from '@/supabase/functions/karaoke/types.ts'
+import type { Found, PartyState, Song, Status } from '@/supabase/functions/karaoke/types.ts'
+
+const LABELS: Record<Status, string> = { queued: 'En fila', done: 'Cantada', skipped: 'Saltada', removed: 'Quitada' }
 
 export function GuestPage() {
   const code = useCode()
@@ -61,6 +63,20 @@ function Guest({ code }: { code: string }) {
     refresh()
   }
 
+  async function change(song: Song, body: { status: Status } | { before: number | null }) {
+    setBusy('queue'); setNotice(null)
+    try {
+      apply(await api<PartyState>(`/${code}/canciones/${song.id}`, code, { method: 'POST', body }))
+    } catch (err) { fail(err); refresh() } finally { setBusy('') }
+  }
+
+  const picker = (song: Song, status: Status) => (
+    <select value={status} disabled={busy === 'queue'} aria-label={`Estado de ${song.title}, de ${song.singer}`}
+      onChange={(e) => change(song, { status: e.target.value as Status })}>
+      {Object.entries(LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+    </select>
+  )
+
   async function next(skipped: boolean) {
     setBusy('next')
     try {
@@ -79,6 +95,7 @@ function Guest({ code }: { code: string }) {
           : <p className="now">El escenario está libre</p>}
         {party.isHost && (
           <div className="row host">
+            {party.current && <button disabled={busy === 'next'} onClick={() => next(false)}>Ya cantó</button>}
             {party.current && <button disabled={busy === 'next'} onClick={() => next(true)}>Saltar canción</button>}
             <Link className="button" href={screenPath(code)}>Abrir pantalla</Link>
           </div>
@@ -133,12 +150,33 @@ function Guest({ code }: { code: string }) {
                   <li key={s.id} className={s.mine ? 'mine' : ''}>
                     <span className="num">{i + 1}</span>
                     <div><p className="singer">{s.singer}</p><p className="title">{s.title}</p></div>
-                    {(s.mine || party.isHost) &&
+                    {party.isHost ? (
+                      <div className="manage">
+                        <button disabled={i === 0 || busy === 'queue'} aria-label={`Subir ${s.title} de ${s.singer}`}
+                          onClick={() => change(s, { before: party.queue[i - 1].id })}>Subir</button>
+                        <button disabled={i === party.queue.length - 1 || busy === 'queue'} aria-label={`Bajar ${s.title} de ${s.singer}`}
+                          onClick={() => change(s, { before: party.queue[i + 2]?.id ?? null })}>Bajar</button>
+                        {picker(s, 'queued')}
+                      </div>
+                    ) : s.mine &&
                       <button className="quiet" aria-label={`Quitar ${s.title} de ${s.singer}`} onClick={() => remove(s)}>Quitar</button>}
                   </li>
                 ))}
               </ol>}
         </section>
+        {party.history.length > 0 && (
+          <section>
+            <h2>Ya pasaron</h2>
+            <ul className="queue past">
+              {party.history.map((s) => (
+                <li key={s.id} className={s.mine ? 'mine' : ''}>
+                  <div><p className="singer">{s.singer}</p><p className="title">{s.title}</p></div>
+                  {party.isHost ? picker(s, s.status) : <span className="small">{LABELS[s.status]}</span>}
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
       </main>
     </div>
   )
